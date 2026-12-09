@@ -1,0 +1,102 @@
+# Инструкция сборки для GitHub Actions:
+# 1. Запушьте тег 0.1 (git tag 0.1 && git push origin 0.1)
+#    или запустите workflow вручную (Actions -> release -> Run workflow).
+# 2. Workflow соберёт приложение на Linux, Windows и macOS.
+# 3. При успешной сборке автоматически создаётся релиз с тегом 0.1,
+#    в который прикладываются архивы с бинарниками.
+
+name: release
+
+on:
+  push:
+    tags:
+      - "0.1"
+  workflow_dispatch:
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    name: build (${{ matrix.asset }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - os: ubuntu-latest
+            asset: linux-x86_64
+          - os: windows-latest
+            asset: windows-x86_64
+          - os: macos-latest
+            asset: macos-aarch64
+
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4
+
+      - name: Install Rust (stable)
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache cargo
+        uses: Swatinem/rust-cache@v2
+
+      # Системные библиотеки для оконной системы (winit/femtovg) и
+      # диалогов выбора файлов (rfd/GTK) на Linux.
+      - name: Install Linux dependencies
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libssl-dev \
+            libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
+            libxkbcommon-dev libgl1-mesa-dev libgtk-3-dev
+
+      - name: Build
+        run: cargo build --release --locked
+
+      - name: Package (Linux / macOS)
+        if: runner.os != 'Windows'
+        shell: bash
+        run: |
+          stage="dist/sled-0.1-${{ matrix.asset }}"
+          mkdir -p "$stage"
+          cp target/release/sled README.md "$stage/"
+          tar -C dist -czf "dist/sled-0.1-${{ matrix.asset }}.tar.gz" "sled-0.1-${{ matrix.asset }}"
+
+      - name: Package (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $stage = "dist/sled-0.1-windows-x86_64"
+          New-Item -ItemType Directory -Force -Path $stage | Out-Null
+          Copy-Item target/release/sled.exe, README.md $stage
+          Compress-Archive -Force -Path $stage -DestinationPath "dist/sled-0.1-windows-x86_64.zip"
+
+      - name: Upload artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: sled-${{ matrix.asset }}
+          path: dist/sled-0.1-${{ matrix.asset }}.*
+          if-no-files-found: error
+
+  release:
+    name: publish release 0.1
+    needs: build
+    runs-on: ubuntu-latest
+    steps:
+      - name: Download artifacts
+        uses: actions/download-artifact@v4
+        with:
+          path: dist
+          merge-multiple: true
+
+      # При успешной сборке всех платформ публикует релиз под тегом 0.1.
+      - name: Create GitHub release
+        uses: softprops/action-gh-release@v2
+        with:
+          tag_name: "0.1"
+          name: "sled 0.1"
+          target_commitish: ${{ github.sha }}
+          generate_release_notes: true
+          files: dist/*

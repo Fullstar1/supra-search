@@ -11,7 +11,9 @@ use std::{cell::RefCell, fs, rc::Rc};
 fn rows(hits: Vec<Hit>) -> ModelRc<NoteRow> {
     let rows = hits
         .into_iter()
-        .map(|hit| NoteRow {
+        .enumerate()
+        .map(|(index, hit)| NoteRow {
+            rank: (index + 1).to_string().into(),
             title: hit.title.into(),
             snippet: hit.snippet.into(),
             meta: hit.meta.into(),
@@ -20,17 +22,33 @@ fn rows(hits: Vec<Hit>) -> ModelRc<NoteRow> {
     ModelRc::new(VecModel::from(rows))
 }
 
+fn plural_results(count: usize) -> &'static str {
+    let last_two = count % 100;
+    let last = count % 10;
+    if (11..=14).contains(&last_two) {
+        return "результатов";
+    }
+    match last {
+        1 => "результат",
+        2..=4 => "результата",
+        _ => "результатов",
+    }
+}
+
 fn refresh(
     ui: &AppWindow,
     index: &Rc<RefCell<Vec<IndexedNote>>>,
     model: &Rc<RefCell<TextEmbedding>>,
+    query: &str,
 ) {
-    let query = ui.get_query().to_string();
     let semantic = ui.get_semantic_mode();
-    let hits = search::search(&index.borrow(), &mut model.borrow_mut(), &query, semantic);
+    let hits = search::search(&index.borrow(), &mut model.borrow_mut(), query, semantic);
+    let count = hits.len();
     ui.set_results(rows(hits));
+    let total = index.borrow().len();
     let mode = if semantic { "по смыслу" } else { "по ключам" };
     ui.set_status(format!("Режим: {mode}. Всё остаётся на этом устройстве.").into());
+    ui.set_summary(format!("{count} {} из {total}", plural_results(count)).into());
 }
 
 fn main() -> Result<()> {
@@ -50,15 +68,16 @@ fn main() -> Result<()> {
     let app = AppWindow::new()?;
     let weak = app.as_weak();
 
-    refresh(&app, &index, &model);
+    refresh(&app, &index, &model, &app.get_query().to_string());
 
     {
         let index = index.clone();
         let model = model.clone();
         let weak = weak.clone();
-        app.on_search(move |_query| {
+        app.on_search(move |query| {
             if let Some(ui) = weak.upgrade() {
-                refresh(&ui, &index, &model);
+                let query = query.to_string();
+                refresh(&ui, &index, &model, &query);
             }
         });
     }
@@ -70,7 +89,8 @@ fn main() -> Result<()> {
         app.on_set_mode(move |semantic| {
             if let Some(ui) = weak.upgrade() {
                 ui.set_semantic_mode(semantic);
-                refresh(&ui, &index, &model);
+                let query = ui.get_query().to_string();
+                refresh(&ui, &index, &model, &query);
             }
         });
     }
@@ -97,13 +117,20 @@ fn main() -> Result<()> {
             let note = search::new_note(title, body.trim(), "Заметка");
 
             let indexed_note = search::index_note(&mut model.borrow_mut(), note);
-            if let Ok(entry) = indexed_note {
-                index.borrow_mut().insert(0, entry);
-                let _ = search::save_notes(&index.borrow());
-                ui.set_draft_title("".into());
-                ui.set_draft_body("".into());
-                ui.set_status("Заметка добавлена. Индекс обновлён локально.".into());
-                refresh(&ui, &index, &model);
+            match indexed_note {
+                Ok(entry) => {
+                    index.borrow_mut().insert(0, entry);
+                    let _ = search::save_notes(&index.borrow());
+                    ui.set_draft_title("".into());
+                    ui.set_draft_body("".into());
+                    let query = ui.get_query().to_string();
+                    refresh(&ui, &index, &model, &query);
+                    ui.set_status("Заметка добавлена. Индекс обновлён локально.".into());
+                }
+                Err(error) => {
+                    eprintln!("Не удалось проиндексировать заметку: {error:?}");
+                    ui.set_status("Не удалось проиндексировать заметку — попробуйте ещё раз.".into());
+                }
             }
         });
     }
@@ -150,7 +177,8 @@ fn main() -> Result<()> {
 
             if added > 0 {
                 let _ = search::save_notes(&index.borrow());
-                refresh(&ui, &index, &model);
+                let query = ui.get_query().to_string();
+                refresh(&ui, &index, &model, &query);
                 ui.set_status(format!("Импортировано файлов: {added}. Всё локально.").into());
             }
         });
