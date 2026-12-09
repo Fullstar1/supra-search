@@ -1,0 +1,27 @@
+[package]
+name = "sled-local"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.95"
+description = "Local-first note search built with Rust and Slint"
+license = "GPL-3.0-only"
+
+[dependencies]
+# Нативный интерфейс, сборка из ui/app.slint через build.rs
+slint = "1.19"
+# Локальные эмбеддинги через ONNX Runtime
+fastembed = "7"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+anyhow = "1"
+# Системный диалог выбора .txt / .md
+rfd = "0.15"
+dirs = "6"
+
+[build-dependencies]
+slint-build = "1.19"
+
+[profile.release]
+lto = "thin"
+strip = true
+codegen-units = 1

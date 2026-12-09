@@ -1,0 +1,167 @@
+import { Button, LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
+
+export struct NoteRow {
+    title: string,
+    snippet: string,
+    meta: string,
+}
+
+export component AppWindow inherits Window {
+    title: "sled — локальный поиск";
+    preferred-width: 1080px;
+    preferred-height: 760px;
+    background: #f3eee3;
+
+    in-out property <[NoteRow]> results;
+    in-out property <string> query;
+    in-out property <string> draft-title;
+    in-out property <string> draft-body;
+    in-out property <string> status: "Готовлю локальный индекс…";
+    in-out property <bool> semantic-mode: true;
+
+    callback search(string);
+    callback add-note();
+    callback import-files();
+    callback set-mode(bool);
+
+    VerticalLayout {
+        padding: 20px;
+        spacing: 10px;
+
+        HorizontalLayout {
+            spacing: 10px;
+            Text {
+                text: "след";
+                font-size: 24px;
+                font-weight: 800;
+                color: #143a2f;
+            }
+            Text {
+                text: "локальный поиск заметок";
+                font-size: 12px;
+                color: #7d887f;
+                vertical-alignment: center;
+            }
+            Rectangle { horizontal-stretch: 1; }
+            Text {
+                text: "● офлайн";
+                font-size: 11px;
+                color: #4f7a5f;
+                vertical-alignment: center;
+            }
+        }
+
+        HorizontalLayout {
+            spacing: 7px;
+            LineEdit {
+                text <=> root.query;
+                placeholder-text: "Найти по словам или смыслу…";
+                edited(text) => { root.search(text); }
+            }
+            Button {
+                text: root.semantic-mode ? "Смысл · вкл" : "Смысл";
+                clicked => { root.set-mode(true); }
+            }
+            Button {
+                text: root.semantic-mode ? "Ключи" : "Ключи · вкл";
+                clicked => { root.set-mode(false); }
+            }
+            Button {
+                text: "Импорт .txt";
+                clicked => { root.import-files(); }
+            }
+        }
+
+        Text {
+            text: root.status;
+            color: #78857c;
+            font-size: 11px;
+        }
+
+        Rectangle {
+            background: #fffdf8;
+            border-radius: 12px;
+            border-width: 1px;
+            border-color: #ddd4c3;
+            vertical-stretch: 1;
+            clip: true;
+
+            ScrollView {
+                VerticalLayout {
+                    padding: 7px;
+                    spacing: 2px;
+
+                    for row in root.results: Rectangle {
+                        height: 68px;
+                        border-radius: 8px;
+                        background: #f8f4eb;
+
+                        VerticalLayout {
+                            padding: 8px;
+                            spacing: 2px;
+                            Text {
+                                text: row.title;
+                                font-size: 13px;
+                                font-weight: 600;
+                                color: #1d3027;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: row.snippet;
+                                font-size: 11px;
+                                color: #738078;
+                                overflow: elide;
+                            }
+                            Text {
+                                text: row.meta;
+                                font-family: "JetBrains Mono";
+                                font-size: 9px;
+                                color: #9aa299;
+                            }
+                        }
+                    }
+
+                    Text {
+                        text: "Пусто. Добавьте заметку или загрузите .txt.";
+                        visible: root.results.length == 0;
+                        color: #7d887f;
+                        font-size: 12px;
+                        horizontal-alignment: center;
+                    }
+                }
+            }
+        }
+
+        Rectangle {
+            background: #eef1e2;
+            border-radius: 10px;
+            border-width: 1px;
+            border-color: #d9e0c9;
+
+            HorizontalLayout {
+                padding: 10px;
+                spacing: 8px;
+
+                VerticalLayout {
+                    spacing: 5px;
+                    LineEdit {
+                        text <=> root.draft-title;
+                        placeholder-text: "Заголовок новой заметки";
+                    }
+                    TextEdit {
+                        text <=> root.draft-body;
+                        min-height: 62px;
+                    }
+                }
+
+                VerticalLayout {
+                    alignment: end;
+                    Button {
+                        text: "Добавить";
+                        clicked => { root.add-note(); }
+                    }
+                }
+            }
+        }
+    }
+}
