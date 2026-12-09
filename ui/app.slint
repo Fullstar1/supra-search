@@ -1,22 +1,299 @@
-import { Button, LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
+import { LineEdit, ScrollView, TextEdit } from "std-widgets.slint";
 
 export struct NoteRow {
+    rank: string,
     title: string,
     snippet: string,
     meta: string,
 }
 
+// Единая палитра приложения: тёмная тема с высоким контрастом.
+global Theme {
+    in-out property <color> bg: #0d1117;
+    in-out property <color> surface: #141b26;
+    in-out property <color> surface-2: #1a2331;
+    in-out property <color> surface-3: #22304a;
+    in-out property <color> border: #263244;
+    in-out property <color> border-hi: #3a4c6a;
+    in-out property <color> text: #e8eef8;
+    in-out property <color> text-dim: #a3b1c6;
+    in-out property <color> text-faint: #74839b;
+    in-out property <color> accent: #3d76f2;
+    in-out property <color> accent-hi: #5589ff;
+    in-out property <color> accent-pressed: #2f5fd4;
+    in-out property <color> accent-bright: #6ea0ff;
+    in-out property <color> on-accent: #ffffff;
+    in-out property <color> good: #3ddc97;
+}
+
+// Кнопка с состояниями наведения, нажатия и клавиатурного фокуса.
+component AppButton inherits Rectangle {
+    in property <string> label;
+    in property <string> kind: "ghost"; // "primary" | "ghost"
+    in property <bool> enabled: true;
+    callback clicked();
+
+    property <bool> key-down: false;
+
+    height: 36px;
+    horizontal-stretch: 0;
+    border-radius: 10px;
+    border-width: fs.has-focus ? 2px : 1px;
+    border-color: fs.has-focus ? Theme.accent-bright
+        : root.kind == "primary" ? transparent
+        : (touch.has-hover ? Theme.border-hi : Theme.border);
+    background: !root.enabled ? Theme.surface-2
+        : root.kind == "primary"
+            ? (touch.pressed ? Theme.accent-pressed : touch.has-hover ? Theme.accent-hi : Theme.accent)
+            : (touch.pressed ? Theme.surface-3 : touch.has-hover ? Theme.surface-2 : Theme.surface);
+    animate background { duration: 100ms; }
+    animate border-color { duration: 100ms; }
+
+    accessible-role: button;
+    accessible-label: root.label;
+
+    HorizontalLayout {
+        padding-left: 16px;
+        padding-right: 16px;
+
+        Text {
+            text: root.label;
+            color: root.kind == "primary" ? Theme.on-accent
+                : (root.enabled ? Theme.text : Theme.text-faint);
+            font-size: 13px;
+            font-weight: 600;
+            horizontal-alignment: center;
+            vertical-alignment: center;
+        }
+    }
+
+    touch := TouchArea {
+        enabled: root.enabled;
+        clicked => { root.clicked(); }
+    }
+
+    fs := FocusScope {
+        key-pressed(event) => {
+            if root.enabled && (event.text == " " || event.text == "\n") && !root.key-down {
+                root.key-down = true;
+                touch.clicked();
+                return accept;
+            }
+            reject
+        }
+        key-released(event) => {
+            if (event.text == " " || event.text == "\n") && root.key-down {
+                root.key-down = false;
+                return accept;
+            }
+            reject
+        }
+    }
+}
+
+// Переключатель режима поиска: «по смыслу» / «по ключам».
+component ModeSwitch inherits Rectangle {
+    in property <bool> semantic;
+    callback set-mode(bool);
+
+    height: 36px;
+    min-width: 184px;
+    horizontal-stretch: 0;
+    border-radius: 10px;
+    border-width: 1px;
+    border-color: Theme.border;
+    background: Theme.surface;
+    clip: true;
+
+    HorizontalLayout {
+        padding: 3px;
+        spacing: 3px;
+
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 100%;
+            border-radius: 8px;
+            background: root.semantic ? Theme.accent
+                : (seg-sense.has-hover ? Theme.surface-2 : transparent);
+            animate background { duration: 100ms; }
+
+            Text {
+                text: "по смыслу";
+                color: root.semantic ? Theme.on-accent
+                    : (seg-sense.has-hover ? Theme.text : Theme.text-dim);
+                font-size: 12px;
+                font-weight: root.semantic ? 700 : 500;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                width: 100%;
+                height: 100%;
+            }
+
+            seg-sense := TouchArea {
+                clicked => { root.set-mode(true); }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            height: 100%;
+            border-radius: 8px;
+            background: !root.semantic ? Theme.accent
+                : (seg-keys.has-hover ? Theme.surface-2 : transparent);
+            animate background { duration: 100ms; }
+
+            Text {
+                text: "по ключам";
+                color: !root.semantic ? Theme.on-accent
+                    : (seg-keys.has-hover ? Theme.text : Theme.text-dim);
+                font-size: 12px;
+                font-weight: !root.semantic ? 700 : 500;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                width: 100%;
+                height: 100%;
+            }
+
+            seg-keys := TouchArea {
+                clicked => { root.set-mode(false); }
+            }
+        }
+    }
+}
+
+// Крупное поле поиска: лупа, плейсхолдер, кнопка очистки, Enter и живой поиск.
+component SearchBox inherits Rectangle {
+    in property <string> placeholder;
+    in-out property <string> text <=> input.text;
+    callback search(string);
+    callback clear();
+
+    height: 46px;
+    horizontal-stretch: 1;
+    min-width: 240px;
+    border-radius: 12px;
+    border-width: input.has-focus ? 2px : 1px;
+    border-color: input.has-focus ? Theme.accent : Theme.border;
+    background: input.has-focus ? Theme.surface-3 : Theme.surface;
+    clip: true;
+    animate background { duration: 120ms; }
+    animate border-color { duration: 120ms; }
+
+    HorizontalLayout {
+        padding-left: 14px;
+        padding-right: 9px;
+        spacing: 10px;
+
+        // Знак лупы: кольцо + ручка
+        Rectangle {
+            width: 20px;
+            height: 20px;
+            horizontal-stretch: 0;
+
+            Rectangle {
+                x: 1px;
+                y: 1px;
+                width: 12px;
+                height: 12px;
+                border-radius: 6px;
+                border-width: 2px;
+                border-color: input.has-focus ? Theme.accent-bright : Theme.text-faint;
+                animate border-color { duration: 120ms; }
+            }
+
+            Rectangle {
+                x: 12px;
+                y: 12px;
+                width: 6px;
+                height: 6px;
+                border-radius: 3px;
+                background: input.has-focus ? Theme.accent-bright : Theme.text-faint;
+                animate background { duration: 120ms; }
+            }
+        }
+
+        Rectangle {
+            horizontal-stretch: 1;
+            min-width: 1px;
+            height: 100%;
+            clip: true;
+
+            Text {
+                width: 100%;
+                height: 100%;
+                vertical-alignment: center;
+                text: (root.text == "" && input.preedit-text == "") ? root.placeholder : "";
+                color: Theme.text-faint;
+                font-size: 15px;
+                overflow: elide;
+            }
+
+            input := TextInput {
+                property <length> computed-x: 0px;
+
+                x: min(0px, max(parent.width - self.width - self.text-cursor-width, self.computed-x));
+                width: max(parent.width - self.text-cursor-width, self.preferred-width);
+                height: 100%;
+                vertical-alignment: center;
+                color: Theme.text;
+                font-size: 15px;
+                selection-background-color: Theme.accent-pressed;
+                selection-foreground-color: Theme.on-accent;
+
+                cursor-position-changed(cursor-position) => {
+                    if cursor-position.x + self.computed-x < 4px {
+                        self.computed-x = -cursor-position.x + 4px;
+                    } else if cursor-position.x + self.computed-x > parent.width - 4px - self.text-cursor-width {
+                        self.computed-x = parent.width - cursor-position.x - 4px - self.text-cursor-width;
+                    }
+                }
+
+                accepted => { root.search(self.text); }
+                edited => { root.search(self.text); }
+            }
+        }
+
+        Rectangle {
+            visible: root.text != "";
+            width: 26px;
+            height: 26px;
+            horizontal-stretch: 0;
+            border-radius: 13px;
+            background: clear-touch.has-hover ? Theme.surface-3 : transparent;
+            animate background { duration: 100ms; }
+
+            Text {
+                text: "×";
+                color: Theme.text-dim;
+                font-size: 16px;
+                horizontal-alignment: center;
+                vertical-alignment: center;
+                width: 100%;
+                height: 100%;
+            }
+
+            clear-touch := TouchArea {
+                clicked => { root.clear(); }
+            }
+        }
+    }
+}
+
 export component AppWindow inherits Window {
-    title: "sled — локальный поиск";
+    title: "след — локальный поиск";
     preferred-width: 1080px;
     preferred-height: 760px;
-    background: #f3eee3;
+    min-width: 880px;
+    min-height: 620px;
+    default-font-size: 13px;
+    background: Theme.bg;
 
     in-out property <[NoteRow]> results;
     in-out property <string> query;
     in-out property <string> draft-title;
     in-out property <string> draft-body;
     in-out property <string> status: "Готовлю локальный индекс…";
+    in-out property <string> summary;
     in-out property <bool> semantic-mode: true;
 
     callback search(string);
@@ -25,140 +302,332 @@ export component AppWindow inherits Window {
     callback set-mode(bool);
 
     VerticalLayout {
-        padding: 20px;
-        spacing: 10px;
+        padding: 22px;
+        spacing: 14px;
 
+        // ── Шапка ──────────────────────────────────────────────
         HorizontalLayout {
-            spacing: 10px;
-            Text {
-                text: "след";
-                font-size: 24px;
-                font-weight: 800;
-                color: #143a2f;
-            }
-            Text {
-                text: "локальный поиск заметок";
-                font-size: 12px;
-                color: #7d887f;
-                vertical-alignment: center;
-            }
-            Rectangle { horizontal-stretch: 1; }
-            Text {
-                text: "● офлайн";
-                font-size: 11px;
-                color: #4f7a5f;
-                vertical-alignment: center;
-            }
-        }
+            vertical-stretch: 0;
+            spacing: 12px;
 
-        HorizontalLayout {
-            spacing: 7px;
-            LineEdit {
-                text <=> root.query;
-                placeholder-text: "Найти по словам или смыслу…";
-                edited(text) => { root.search(text); }
+            Rectangle {
+                width: 36px;
+                height: 36px;
+                horizontal-stretch: 0;
+                border-radius: 10px;
+                background: @linear-gradient(135deg, #4f8cff 0%, #9b6bff 100%);
+
+                Rectangle {
+                    x: 9px;
+                    y: 9px;
+                    width: 12px;
+                    height: 12px;
+                    border-radius: 6px;
+                    border-width: 2px;
+                    border-color: Theme.on-accent;
+                }
+
+                Rectangle {
+                    x: 19px;
+                    y: 19px;
+                    width: 6px;
+                    height: 6px;
+                    border-radius: 3px;
+                    background: Theme.on-accent;
+                }
             }
-            Button {
-                text: root.semantic-mode ? "Смысл · вкл" : "Смысл";
-                clicked => { root.set-mode(true); }
+
+            VerticalLayout {
+                horizontal-stretch: 0;
+                alignment: center;
+                spacing: 1px;
+
+                Text {
+                    text: "след";
+                    color: Theme.text;
+                    font-size: 21px;
+                    font-weight: 800;
+                }
+
+                Text {
+                    text: "локальный поиск заметок";
+                    color: Theme.text-faint;
+                    font-size: 11px;
+                }
             }
-            Button {
-                text: root.semantic-mode ? "Ключи" : "Ключи · вкл";
-                clicked => { root.set-mode(false); }
+
+            Rectangle {
+                horizontal-stretch: 1;
             }
-            Button {
-                text: "Импорт .txt";
+
+            AppButton {
+                label: "Импорт .txt";
                 clicked => { root.import-files(); }
             }
+
+            Rectangle {
+                width: 116px;
+                height: 36px;
+                horizontal-stretch: 0;
+                border-radius: 10px;
+                border-width: 1px;
+                border-color: #1f4a3a;
+                background: #12281f;
+
+                HorizontalLayout {
+                    padding-left: 12px;
+                    padding-right: 12px;
+                    spacing: 6px;
+
+                    Text {
+                        text: "●";
+                        color: Theme.good;
+                        font-size: 10px;
+                        vertical-alignment: center;
+                    }
+
+                    Text {
+                        text: "офлайн";
+                        color: Theme.good;
+                        font-size: 12px;
+                        font-weight: 600;
+                        vertical-alignment: center;
+                    }
+                }
+            }
         }
 
-        Text {
-            text: root.status;
-            color: #78857c;
-            font-size: 11px;
+        // ── Строка поиска ──────────────────────────────────────
+        HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: 10px;
+
+            search-field := SearchBox {
+                placeholder: "Найти по словам или смыслу…";
+                text <=> root.query;
+                search(q) => { root.search(q); }
+                clear => {
+                    root.query = "";
+                    root.search("");
+                }
+            }
+
+            ModeSwitch {
+                height: 46px;
+                semantic: root.semantic-mode;
+                set-mode(mode) => { root.set-mode(mode); }
+            }
+
+            AppButton {
+                label: "Найти";
+                kind: "primary";
+                height: 46px;
+                clicked => { root.search(root.query); }
+            }
         }
 
+        // ── Статус ─────────────────────────────────────────────
+        HorizontalLayout {
+            vertical-stretch: 0;
+            spacing: 12px;
+
+            Text {
+                text: root.status;
+                color: Theme.text-dim;
+                font-size: 12px;
+                horizontal-stretch: 1;
+                min-width: 0px;
+                overflow: elide;
+            }
+
+            Text {
+                text: root.summary;
+                color: Theme.text-faint;
+                font-size: 12px;
+                horizontal-stretch: 0;
+            }
+        }
+
+        // ── Выдача ─────────────────────────────────────────────
         Rectangle {
-            background: #fffdf8;
-            border-radius: 12px;
-            border-width: 1px;
-            border-color: #ddd4c3;
             vertical-stretch: 1;
+            background: Theme.surface;
+            border-radius: 14px;
+            border-width: 1px;
+            border-color: Theme.border;
             clip: true;
 
             ScrollView {
                 VerticalLayout {
-                    padding: 7px;
-                    spacing: 2px;
+                    padding: 10px;
+                    spacing: 6px;
 
-                    for row in root.results: Rectangle {
-                        height: 68px;
-                        border-radius: 8px;
-                        background: #f8f4eb;
+                    Rectangle {
+                        visible: root.results.length == 0;
+                        height: 264px;
+                        vertical-stretch: 0;
 
                         VerticalLayout {
-                            padding: 8px;
-                            spacing: 2px;
+                            alignment: center;
+                            spacing: 8px;
+
                             Text {
-                                text: row.title;
-                                font-size: 13px;
-                                font-weight: 600;
-                                color: #1d3027;
-                                overflow: elide;
+                                text: "◎";
+                                color: Theme.border-hi;
+                                font-size: 36px;
+                                horizontal-alignment: center;
                             }
+
                             Text {
-                                text: row.snippet;
-                                font-size: 11px;
-                                color: #738078;
-                                overflow: elide;
+                                text: "Пока ничего не найдено";
+                                color: Theme.text;
+                                font-size: 15px;
+                                font-weight: 700;
+                                horizontal-alignment: center;
                             }
+
                             Text {
-                                text: row.meta;
-                                font-family: "JetBrains Mono";
-                                font-size: 9px;
-                                color: #9aa299;
+                                text: "Добавьте заметку внизу или импортируйте .txt — индекс собирается на этом устройстве.";
+                                color: Theme.text-faint;
+                                font-size: 12px;
+                                horizontal-alignment: center;
+                                width: 100%;
+                                wrap: word-wrap;
                             }
                         }
                     }
 
-                    Text {
-                        text: "Пусто. Добавьте заметку или загрузите .txt.";
-                        visible: root.results.length == 0;
-                        color: #7d887f;
-                        font-size: 12px;
-                        horizontal-alignment: center;
+                    for row[i] in root.results: Rectangle {
+                        height: row-body.preferred-height;
+                        vertical-stretch: 0;
+                        border-radius: 10px;
+                        background: row-touch.has-hover ? Theme.surface-2 : transparent;
+                        animate background { duration: 100ms; }
+
+                        row-body := HorizontalLayout {
+                            padding: 12px;
+                            spacing: 12px;
+
+                            VerticalLayout {
+                                horizontal-stretch: 1;
+                                spacing: 3px;
+
+                                HorizontalLayout {
+                                    spacing: 8px;
+
+                                    Text {
+                                        text: row.rank;
+                                        color: Theme.accent-bright;
+                                        font-size: 11px;
+                                        font-weight: 700;
+                                        vertical-alignment: center;
+                                        horizontal-stretch: 0;
+                                    }
+
+                                    Text {
+                                        text: row.title;
+                                        color: Theme.text;
+                                        font-size: 14px;
+                                        font-weight: 600;
+                                        horizontal-stretch: 1;
+                                        min-width: 0px;
+                                        overflow: elide;
+                                    }
+                                }
+
+                                Text {
+                                    text: row.snippet;
+                                    color: Theme.text-dim;
+                                    font-size: 12px;
+                                    width: 100%;
+                                    overflow: elide;
+                                }
+                            }
+
+                            Text {
+                                text: row.meta;
+                                color: Theme.text-faint;
+                                font-size: 11px;
+                                horizontal-stretch: 0;
+                            }
+                        }
+
+                        row-touch := TouchArea { }
                     }
                 }
             }
         }
 
+        // ── Новая заметка ──────────────────────────────────────
         Rectangle {
-            background: #eef1e2;
-            border-radius: 10px;
+            vertical-stretch: 0;
+            background: Theme.surface;
+            border-radius: 14px;
             border-width: 1px;
-            border-color: #d9e0c9;
+            border-color: Theme.border;
 
-            HorizontalLayout {
-                padding: 10px;
-                spacing: 8px;
+            VerticalLayout {
+                padding: 14px;
+                spacing: 10px;
 
-                VerticalLayout {
-                    spacing: 5px;
-                    LineEdit {
-                        text <=> root.draft-title;
-                        placeholder-text: "Заголовок новой заметки";
+                HorizontalLayout {
+                    spacing: 10px;
+
+                    Text {
+                        text: "НОВАЯ ЗАМЕТКА";
+                        color: Theme.text-faint;
+                        font-size: 11px;
+                        font-weight: 700;
+                        vertical-alignment: center;
+                        horizontal-stretch: 0;
                     }
-                    TextEdit {
-                        text <=> root.draft-body;
-                        min-height: 62px;
+
+                    Rectangle {
+                        height: 1px;
+                        horizontal-stretch: 1;
+                        vertical-stretch: 0;
+                        background: Theme.border;
                     }
                 }
 
-                VerticalLayout {
-                    alignment: end;
-                    Button {
-                        text: "Добавить";
-                        clicked => { root.add-note(); }
+                HorizontalLayout {
+                    spacing: 12px;
+
+                    VerticalLayout {
+                        horizontal-stretch: 1;
+                        spacing: 8px;
+
+                        LineEdit {
+                            placeholder-text: "Заголовок (необязательно)";
+                            text <=> root.draft-title;
+                        }
+
+                        TextEdit {
+                            text <=> root.draft-body;
+                            placeholder-text: "Текст заметки…";
+                            min-height: 74px;
+                            font-size: 13px;
+                        }
+                    }
+
+                    VerticalLayout {
+                        horizontal-stretch: 0;
+                        alignment: end;
+                        spacing: 8px;
+
+                        AppButton {
+                            label: "Добавить заметку";
+                            kind: "primary";
+                            clicked => { root.add-note(); }
+                        }
+
+                        AppButton {
+                            label: "Очистить";
+                            clicked => {
+                                root.draft-title = "";
+                                root.draft-body = "";
+                            }
+                        }
                     }
                 }
             }

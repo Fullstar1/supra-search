@@ -26,16 +26,40 @@ Cargo скачает Rust-крейты, а бинарники ONNX Runtime по�
 
     cargo build --release
 
-Готовый бинарник появится в target/release/. build.rs автоматически
+Готовый бинарник появится в target/release/sled. build.rs автоматически
 компилирует интерфейс из ui/app.slint во время сборки.
+
+## Релиз через GitHub Actions
+
+Файл `.github/workflows/release.yml` — инструкция сборки для CI: приложение
+собирается прямо в GitHub Actions на Linux, Windows и macOS, а при успешной
+сборке автоматически публикуется релиз с тегом `0.1`.
+
+Как выпустить релиз:
+
+    git tag 0.1
+    git push origin 0.1
+
+После этого workflow `release`:
+
+1. соберёт `cargo build --release` на трёх платформах;
+2. упакует бинарники в архивы sled-0.1-linux-x86_64.tar.gz,
+   sled-0.1-windows-x86_64.zip и sled-0.1-macos-aarch64.tar.gz;
+3. при успешной сборке создаст GitHub Release с тегом 0.1 и приложит
+   архивы.
+
+То же самое можно запустить вручную: Actions → release → Run workflow
+(тег 0.1 будет создан автоматически на текущем коммите).
 
 ## Структура
 
 - Cargo.toml — манифест и все зависимости
-- build.rs — компиляция Slint-интерфейса
+- build.rs — компиляция Slint-интерфейса (тёмный стиль fluent-dark)
 - src/main.rs — окно, команды и связка с Slint
 - src/search.rs — хранилище, импорт, эмбеддинги и ранжирование
-- ui/app.slint — декларативный нативный интерфейс
+- ui/app.slint — декларативный нативный интерфейс: тёмная тема,
+  кнопки с состояниями наведения и фокуса, живой поиск по Enter
+- .github/workflows/release.yml — сборка и релиз в GitHub Actions
 - README.md — этот файл
 
 ## Как улучшить поиск

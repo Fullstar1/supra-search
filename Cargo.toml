@@ -6,6 +6,10 @@ rust-version = "1.95"
 description = "Local-first note search built with Rust and Slint"
 license = "GPL-3.0-only"
 
+[[bin]]
+name = "sled"
+path = "src/main.rs"
+
 [dependencies]
 # Нативный интерфейс, сборка из ui/app.slint через build.rs
 slint = "1.19"
